@@ -59,6 +59,7 @@ text_sensor:
   - platform: sefr
     sefr_id: washer
     prediction:
+      id: washer_state
       name: Washer state
 
 select:
@@ -103,7 +104,8 @@ script:
           then:
             - button.press: forget
             - lambda: |-
-                ESP_LOGI("test", "SEFR_TEST after_button samples=%u", (unsigned) id(washer).get_samples());
+                ESP_LOGI("test", "SEFR_TEST after_button samples=%u prediction=%s",
+                         (unsigned) id(washer).get_samples(), id(washer_state).state.empty() ? "cleared" : "STALE");
             - sefr.learn:
                 id: washer
                 class: washing

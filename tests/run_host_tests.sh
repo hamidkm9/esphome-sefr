@@ -96,7 +96,7 @@ expect restore "Restored a model with 751 samples"
 accuracy_at_least restore "$min_accuracy"
 expect restore "evaluated=750 samples=751"
 expect restore "after_learn samples=752"
-expect restore "after_button samples=0"
+expect restore "after_button samples=0 prediction=cleared"
 expect restore "after_reset samples=0"
 
 # 3. The reset at the end of run 2 must have been saved too

@@ -1,0 +1,187 @@
+# Teach an M5StickS3 how it is being held, with its own buttons; no network needed.
+#
+# Hold the stick flat and press button A (the big front button): 3 s later it starts
+# learning every reading as "flat". Keep it there for 20 seconds or so and press A again
+# to stop. Do the same for "upright" and "shaking"; each start moves on to the next
+# class. A short press of button B (on the side) skips to the next class instead, and
+# holding B for two seconds forgets everything. The predicted state, the class that A
+# will teach next and the number of learned readings are logged every second over USB:
+#   esphome logs m5stick-s3-motion.yaml
+substitutions:
+  name: sefr-sticks3
+
+esphome:
+  name: ${name}
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 8MB
+  # The StickS3 does not boot a QIO bootloader
+  flash_mode: dio
+
+logger:
+  level: INFO
+
+external_components:
+  - source: github://hamidkm9/esphome-sefr
+    components: [sefr]
+
+i2c:
+  id: internal_i2c
+  sda: GPIO47
+  scl: GPIO48
+  frequency: 400kHz
+
+motion:
+  - platform: bmi270
+    id: imu
+    # Found at 0x68 by an I2C scan on a StickS3; M5Unified also tries 0x69
+    address: 0x68
+    update_interval: 100ms
+
+sensor:
+  # Tilt: the direction of gravity, averaged over half a second
+  - platform: motion
+    type: acceleration_x
+    id: accel_x
+    internal: true
+    filters:
+      - sliding_window_moving_average:
+          window_size: 5
+          send_every: 1
+  - platform: motion
+    type: acceleration_y
+    id: accel_y
+    internal: true
+    filters:
+      - sliding_window_moving_average:
+          window_size: 5
+          send_every: 1
+  - platform: motion
+    type: acceleration_z
+    id: accel_z
+    internal: true
+    filters:
+      - sliding_window_moving_average:
+          window_size: 5
+          send_every: 1
+  - platform: motion
+    type: gyroscope_x
+    id: gyro_x
+    internal: true
+  - platform: motion
+    type: gyroscope_y
+    id: gyro_y
+    internal: true
+  - platform: motion
+    type: gyroscope_z
+    id: gyro_z
+    internal: true
+  # Shaking: the fastest rotation in the last two seconds
+  - platform: template
+    id: rotation
+    internal: true
+    update_interval: 100ms
+    lambda: |-
+      const float x = id(gyro_x).state, y = id(gyro_y).state, z = id(gyro_z).state;
+      if (std::isnan(x) || std::isnan(y) || std::isnan(z)) return {};
+      return std::sqrt(x * x + y * y + z * z);
+    filters:
+      - max:
+          window_size: 20
+          send_every: 1
+
+  - platform: sefr
+    samples:
+      id: samples
+      name: Samples learned
+
+sefr:
+  id: stick
+  inputs: [accel_x, accel_y, accel_z, rotation]
+  classes: [flat, upright, shaking]
+  update_interval: 500ms
+
+text_sensor:
+  - platform: sefr
+    prediction:
+      id: prediction
+      name: Stick state
+
+select:
+  - platform: sefr
+    teach:
+      id: teach
+      name: Teach stick state
+
+binary_sensor:
+  # Button A alternates: start teaching the next class, then stop. Teaching starts 3 s
+  # after the press, so the press itself and moving into position are not learned.
+  - platform: gpio
+    id: button_a
+    pin:
+      number: GPIO11
+      inverted: true
+    filters:
+      - delayed_on: 20ms
+    on_press:
+      - if:
+          condition:
+            lambda: "return id(stick).get_teaching() >= 0 || id(start_teaching).is_running();"
+          then:
+            - script.stop: start_teaching
+            - sefr.stop_teaching: stick
+          else:
+            - script.execute: start_teaching
+  - platform: gpio
+    id: button_b
+    pin:
+      number: GPIO12
+      inverted: true
+    filters:
+      - delayed_on: 20ms
+    on_multi_click:
+      - timing:
+          - ON for at most 1s
+          - OFF for at least 0.3s
+        then:
+          - lambda: |-
+              id(next_class) = (id(next_class) + 1) % id(stick).get_classes().size();
+              ESP_LOGI("stick", "Button A will teach '%s' next",
+                       id(stick).get_classes()[id(next_class)].c_str());
+      - timing:
+          - ON for at least 2s
+        then:
+          - sefr.reset: stick
+          - lambda: "id(next_class) = 0;"
+
+globals:
+  # The class that button A teaches next; kept across restarts
+  - id: next_class
+    type: int
+    restore_value: true
+    initial_value: "0"
+
+script:
+  - id: start_teaching
+    mode: restart
+    then:
+      - lambda: |-
+          ESP_LOGI("stick", "Get ready: teaching '%s' starts in 3 s",
+                   id(stick).get_classes()[id(next_class)].c_str());
+      - delay: 3s
+      - lambda: |-
+          id(stick).teach(id(next_class));
+          id(next_class) = (id(next_class) + 1) % id(stick).get_classes().size();
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          ESP_LOGI("stick", "state=%s teaching=%s next=%s samples=%u tilt=(%.2f %.2f %.2f) rotation=%.0f",
+                   id(prediction).has_state() ? id(prediction).state.c_str() : "-",
+                   id(teach).has_state() ? std::string(id(teach).current_option()).c_str() : "-",
+                   id(stick).get_classes()[id(next_class)].c_str(),
+                   (unsigned) id(stick).get_samples(), id(accel_x).state, id(accel_y).state,
+                   id(accel_z).state, id(rotation).state);

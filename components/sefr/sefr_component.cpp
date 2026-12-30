@@ -101,6 +101,11 @@ void SEFRComponent::reset() {
   this->model_save_();
   this->persist_now_();
   this->prediction_ = -1;
+#ifdef USE_TEXT_SENSOR
+  // Text sensors have no unknown state; an empty prediction until two classes are taught again
+  if (this->prediction_sensor_ != nullptr && this->prediction_sensor_->has_state())
+    this->prediction_sensor_->publish_state("");
+#endif
   ESP_LOGI(TAG, "Model reset");
   this->publish_samples_();
 }

@@ -45,6 +45,9 @@ little more; the new readings are added to what it already knows.
 
 [examples/washing-machine-plug.yaml](examples/washing-machine-plug.yaml) is a complete
 configuration for a power-metering smart plug.
+[examples/m5stick-s3-motion.yaml](examples/m5stick-s3-motion.yaml) teaches an M5StickS3
+to tell lying flat, standing upright and shaking apart, using its motion sensor and its
+own buttons, with no network at all.
 
 ## Choosing inputs
 
@@ -79,7 +82,7 @@ All take the usual options for their entity type (`name`, `id`, `icon`, filters,
 and a `sefr_id` when there is more than one `sefr` component.
 
 - `text_sensor` with `prediction`: the predicted class name. It has no value until two
-  classes have examples.
+  classes have examples, and becomes an empty string after a reset.
 - `select` with `teach`: the class being taught. The first option, `Off` by default (change
   it with `off_option`), stops teaching. It is always `Off` after a reboot.
 - `sensor` with `samples`: how many readings the model has learned.
@@ -163,6 +166,11 @@ tests/run_host_tests.sh
 ```sh
 cd tests && esphome compile esp32-s3.yaml
 ```
+
+The M5StickS3 example has been run on the device. With about 20 seconds of teaching per
+state (38 to 47 readings each), it got flat, upright and shaking right in the check that
+followed, also when the stick lay tilted 35 to 40 degrees instead of flat. The model came
+back from flash after every restart and reflash.
 
 ## How it works
 
