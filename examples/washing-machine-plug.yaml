@@ -1,0 +1,103 @@
+# A smart plug that learns what the washing machine plugged into it is doing.
+#
+# Written for an ESP8266 plug with a CSE7766 power meter on the serial port. For another
+# plug, change the board, the uart block and the power sensor; the rest stays the same.
+#
+# Teaching: pick "washing" in "Teach washer state" while the machine washes, "spinning"
+# while it spins and "idle" when it is done, then set it back to "Off". A few minutes of
+# each is enough to start; teach more whenever the prediction is wrong.
+substitutions:
+  name: washer-plug
+
+esphome:
+  name: ${name}
+
+esp8266:
+  board: esp01_1m
+  # The model is saved in flash, so it survives a power cut
+  restore_from_flash: true
+
+logger:
+  # The serial port belongs to the power meter
+  baud_rate: 0
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+external_components:
+  - source: github://hamidkm9/esphome-sefr
+    components: [sefr]
+
+uart:
+  rx_pin: RX
+  baud_rate: 4800
+  parity: EVEN
+
+sensor:
+  - platform: cse7766
+    power:
+      id: power
+      name: Power
+      filters:
+        # One reading a second, whatever rate the meter sends at
+        - throttle_average: 1s
+
+  # A single power reading says little: a washing machine heats, tumbles and pauses.
+  # SEFR gets the last minute instead, as its average, lowest and highest value.
+  - platform: copy
+    source_id: power
+    id: power_average
+    internal: true
+    filters:
+      - sliding_window_moving_average:
+          window_size: 60
+          send_every: 10
+  - platform: copy
+    source_id: power
+    id: power_lowest
+    internal: true
+    filters:
+      - min:
+          window_size: 60
+          send_every: 10
+  - platform: copy
+    source_id: power
+    id: power_highest
+    internal: true
+    filters:
+      - max:
+          window_size: 60
+          send_every: 10
+
+  - platform: sefr
+    samples:
+      name: Washer samples learned
+
+sefr:
+  inputs: [power_average, power_lowest, power_highest]
+  classes: [idle, washing, spinning]
+  update_interval: 10s
+
+text_sensor:
+  - platform: sefr
+    prediction:
+      name: Washer state
+
+select:
+  - platform: sefr
+    teach:
+      name: Teach washer state
+
+button:
+  - platform: sefr
+    reset:
+      name: Forget washer states

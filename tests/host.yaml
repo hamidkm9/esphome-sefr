@@ -1,0 +1,162 @@
+# Runs on the computer (ESPHome's host platform) and checks the component end to end:
+# a simulated washing machine moves through idle, washing and spinning. The device is
+# taught for the first `teach_ticks` ticks, then predicts for `eval_ticks` ticks and
+# logs its accuracy, then runs the actions and exits. With teach_ticks = 0 it relies on
+# the model restored from the previous run. tests/run_host_tests.sh drives the runs.
+substitutions:
+  build_path: .esphome/build/sefr-host
+  teach_ticks: "750"
+  eval_ticks: "750"
+  reset_at_end: "false"
+
+esphome:
+  name: sefr-host
+  build_path: ${build_path}
+
+host:
+
+logger:
+  level: INFO
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+
+globals:
+  - id: tick
+    type: int
+    initial_value: "0"
+  - id: correct
+    type: int
+    initial_value: "0"
+  - id: evaluated
+    type: int
+    initial_value: "0"
+
+sensor:
+  - platform: template
+    id: power
+    name: Power
+    update_interval: never
+  - platform: template
+    id: vibration
+    name: Vibration
+    update_interval: never
+  - platform: sefr
+    sefr_id: washer
+    samples:
+      name: Washer samples
+
+sefr:
+  id: washer
+  inputs: [power, vibration]
+  classes: [idle, washing, spinning]
+  # Driven from the interval below, so learning and readings stay in step
+  update_interval: never
+
+text_sensor:
+  - platform: sefr
+    sefr_id: washer
+    prediction:
+      name: Washer state
+
+select:
+  - platform: sefr
+    sefr_id: washer
+    teach:
+      id: teach_select
+      name: Teach washer state
+
+button:
+  - platform: sefr
+    sefr_id: washer
+    reset:
+      id: forget
+      name: Forget washer states
+
+script:
+  - id: check_actions
+    then:
+      - sefr.teach:
+          id: washer
+          class: spinning
+      - lambda: |-
+          ESP_LOGI("test", "SEFR_TEST teach_action=%s", id(washer).get_teaching() == 2 ? "ok" : "FAIL");
+      - select.set:
+          id: teach_select
+          option: washing
+      - lambda: |-
+          ESP_LOGI("test", "SEFR_TEST teach_select=%s", id(washer).get_teaching() == 1 ? "ok" : "FAIL");
+      - sefr.stop_teaching: washer
+      - lambda: |-
+          const bool off = id(washer).get_teaching() == -1 && id(teach_select).current_option() == "Off";
+          ESP_LOGI("test", "SEFR_TEST stop_action=%s", off ? "ok" : "FAIL");
+      - sefr.learn:
+          id: washer
+          class: !lambda 'return std::string("idle");'
+      - lambda: |-
+          ESP_LOGI("test", "SEFR_TEST after_learn samples=%u", (unsigned) id(washer).get_samples());
+      - if:
+          condition:
+            lambda: "return ${reset_at_end};"
+          then:
+            - button.press: forget
+            - lambda: |-
+                ESP_LOGI("test", "SEFR_TEST after_button samples=%u", (unsigned) id(washer).get_samples());
+            - sefr.learn:
+                id: washer
+                class: washing
+            - sefr.reset: washer
+            - lambda: |-
+                ESP_LOGI("test", "SEFR_TEST after_reset samples=%u", (unsigned) id(washer).get_samples());
+      # Ends the run, see the 100 ms interval below
+      - lambda: "id(tick) = -1;"
+
+interval:
+  - interval: 20ms
+    then:
+      - lambda: |-
+          const int teach = ${teach_ticks};
+          const int total = ${teach_ticks} + ${eval_ticks};
+          int t = id(tick);
+          if (t < 0) return;
+          if (t >= total) {
+            ESP_LOGI("test", "SEFR_TEST accuracy=%.4f evaluated=%d samples=%u",
+                     id(evaluated) ? (float) id(correct) / id(evaluated) : 0.0f, id(evaluated),
+                     (unsigned) id(washer).get_samples());
+            id(check_actions).execute();
+            return;
+          }
+          // The machine changes state every 25 ticks: idle, washing, spinning, idle, ...
+          const int phase = (t / 25) % 3;
+          auto noise = [](float spread) {
+            return spread * (random_float() + random_float() + random_float() - 1.5f);
+          };
+          static const float power_mean[3] = {3.0f, 420.0f, 260.0f};
+          static const float power_spread[3] = {4.0f, 300.0f, 160.0f};
+          static const float vibration_mean[3] = {0.02f, 0.35f, 1.1f};
+          static const float vibration_spread[3] = {0.04f, 0.3f, 0.6f};
+          id(power).publish_state(std::max(0.0f, power_mean[phase] + noise(power_spread[phase])));
+          id(vibration).publish_state(std::max(0.0f, vibration_mean[phase] + noise(vibration_spread[phase])));
+          if (t < teach) {
+            if (id(washer).get_teaching() != phase) id(washer).teach(phase);
+          } else if (id(washer).get_teaching() != -1) {
+            id(washer).stop_teaching();
+          }
+          id(washer).update();
+          if (t >= teach && id(washer).get_prediction() >= 0) {
+            id(evaluated) += 1;
+            if (id(washer).get_prediction() == phase) id(correct) += 1;
+          }
+          id(tick) = t + 1;
+  - interval: 100ms
+    then:
+      - lambda: |-
+          // Leave once the actions have been checked (tick is set to -1 by check_actions),
+          // writing the preferences first as a clean shutdown would
+          if (id(tick) == -1) {
+            global_preferences->sync();
+            fflush(stdout);
+            exit(0);
+          }

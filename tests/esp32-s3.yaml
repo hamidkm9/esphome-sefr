@@ -1,0 +1,64 @@
+# Compile test for a real chip, with the Home Assistant API so every entity type is built.
+# The Wi-Fi values are placeholders; this file is only compiled, never flashed.
+substitutions:
+  build_path: .esphome/build/sefr-esp32-s3
+
+esphome:
+  name: sefr-esp32-s3
+  build_path: ${build_path}
+
+esp32:
+  board: esp32-s3-devkitc-1
+
+logger:
+
+api:
+
+wifi:
+  ssid: placeholder-ssid
+  password: placeholder-password
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+
+sensor:
+  - platform: adc
+    id: power
+    pin: GPIO1
+    attenuation: 12db
+    update_interval: 2s
+  - platform: adc
+    id: vibration
+    pin: GPIO2
+    attenuation: 12db
+    update_interval: 2s
+  - platform: sefr
+    samples:
+      name: Samples learned
+
+sefr:
+  inputs: [power, vibration]
+  classes: [idle, washing, spinning]
+  update_interval: 2s
+
+text_sensor:
+  - platform: sefr
+    prediction:
+      name: Washer state
+
+select:
+  - platform: sefr
+    teach:
+      name: Teach washer state
+
+button:
+  - platform: sefr
+    reset:
+      name: Forget washer states
+  - platform: template
+    name: Learn idle now
+    on_press:
+      - sefr.learn:
+          class: idle

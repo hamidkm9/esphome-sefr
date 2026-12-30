@@ -1,0 +1,25 @@
+# Must fail validation: 4 inputs and 4 classes make a 360-byte model, and the host
+# platform saves at most 255 bytes per value.
+esphome:
+  name: sefr-too-big
+
+host:
+
+external_components:
+  - source:
+      type: local
+      path: ../../components
+
+sensor:
+  - platform: template
+    id: a
+  - platform: template
+    id: b
+  - platform: template
+    id: c
+  - platform: template
+    id: d
+
+sefr:
+  inputs: [a, b, c, d]
+  classes: [one, two, three, four]

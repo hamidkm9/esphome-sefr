@@ -1,0 +1,40 @@
+# Must fail code generation: 8 inputs and 4 classes make a 520-byte model, more than the
+# ESP8266's 512-byte flash store.
+#   esphome compile --only-generate tests/invalid/esp8266_too_big.yaml
+substitutions:
+  build_path: .esphome/build/sefr-too-big-8266
+
+esphome:
+  name: sefr-too-big-8266
+  build_path: ${build_path}
+
+esp8266:
+  board: esp01_1m
+  restore_from_flash: true
+
+external_components:
+  - source:
+      type: local
+      path: ../../components
+
+sensor:
+  - platform: template
+    id: a
+  - platform: template
+    id: b
+  - platform: template
+    id: c
+  - platform: template
+    id: d
+  - platform: template
+    id: e
+  - platform: template
+    id: f
+  - platform: template
+    id: g
+  - platform: template
+    id: h
+
+sefr:
+  inputs: [a, b, c, d, e, f, g, h]
+  classes: [one, two, three, four]

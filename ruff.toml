@@ -1,0 +1,11 @@
+# Same import order as ESPHome itself; the formatter handles line length
+target-version = "py311"
+
+[lint]
+select = ["E", "F", "W", "B", "I", "UP"]
+ignore = ["E501"]
+
+[lint.isort]
+force-sort-within-sections = true
+known-first-party = ["esphome"]
+combine-as-imports = true

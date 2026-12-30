@@ -1,0 +1,23 @@
+# Must fail validation: "Off" is both a class and the select's option for "not teaching".
+esphome:
+  name: sefr-off-clash
+
+host:
+
+external_components:
+  - source:
+      type: local
+      path: ../../components
+
+sensor:
+  - platform: template
+    id: a
+
+sefr:
+  inputs: [a]
+  classes: ["On", "Off"]
+
+select:
+  - platform: sefr
+    teach:
+      name: Teach
